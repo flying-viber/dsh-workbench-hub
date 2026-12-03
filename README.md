@@ -31,7 +31,8 @@
 ## 界面截图
 
 ### 1. 系统设置 → 工作台设置
-![工作台设置](docs/screenshots/01-settings.png)
+<img width="3060" height="1962" alt="image" src="https://github.com/user-attachments/assets/43c92f84-b49d-4896-8bd4-5bd0bc243fca" />
+
 
 ### 2. 工作台主界面 · 定时任务视图
 ![工作台-定时任务](docs/screenshots/02-workbench-schedule.png)
@@ -40,7 +41,8 @@
 ![工作台-大模型会话](docs/screenshots/03-workbench-conversation.png)
 
 ### 4. 工作台主界面 · 文件沉浸式预览（Markdown）
-![工作台-Markdown预览](docs/screenshots/04-workbench-markdown.png)
+<img width="3871" height="2023" alt="image" src="https://github.com/user-attachments/assets/e164cce7-00a7-4a07-8605-24ee10ff2c26" />
+
 
 ---
 
