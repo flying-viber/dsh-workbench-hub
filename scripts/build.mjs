@@ -48,7 +48,7 @@ await build({
 const cjsBody = await readFile(clientTmp, 'utf8')
 await rm(clientTmp, { force: true })
 const wrapped = `window.__ModuleLoader__.load({
-  id: "dsh-workbench",
+  id: "dsh-workbench-hub",
   factory: (require) => {
     var module = { exports: {} };
     var exports = module.exports;

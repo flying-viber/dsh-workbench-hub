@@ -15,7 +15,7 @@ import { WorkbenchConversationSlot } from './workbench/ConversationHostView.js'
 import { WorkbenchPage } from './workbench/WorkbenchPage.js'
 import cssText from './styles.css'
 
-const PLUGIN_ID = 'dsh-workbench'
+const PLUGIN_ID = 'dsh-workbench-hub'
 const PANEL_ID = 'workbench'
 const SETTINGS_SECTION_ID = 'workbench'
 const LOCALE_NS = 'workbench'

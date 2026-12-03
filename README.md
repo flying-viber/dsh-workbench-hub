@@ -1,4 +1,4 @@
-# dsh-workbench · DeepSeek Harness 工作台插件
+# dsh-workbench-hub · DeepSeek Harness 工作台插件
 
 为 **DeepSeek Harness (`dsh` / `dsh-web`)** 开发的**「工作台」**插件，支持将多个指定工作空间下的**大模型会话**、**指定文件**与**文件夹**聚合到同一视图中，并可选置顶引入**定时任务完整视图**，提供沉浸式会话续聊与多格式文件直接预览体验。
 
@@ -60,10 +60,10 @@ npm run build
 ### 安装到 DSH Web Profile
 ```bash
 # 从本地目录安装
-dsh plugin --profile web add ./dsh-workbench
+dsh plugin --profile web add ./dsh-workbench-hub
 
-# 或从 GitHub 安装（需先允许构建脚本或使用预构建分支）
-dsh plugin --profile web add github:<your-username>/dsh-workbench
+# 或从 GitHub 安装
+dsh plugin --profile web add github:flying-viber/dsh-workbench-hub
 ```
 安装完成后重启 `dsh` 服务即可在左侧主导航栏与系统设置中看到「工作台」与「工作台设置」。
 

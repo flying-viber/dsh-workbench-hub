@@ -71,7 +71,7 @@ const workbenchDomainSpec = defineDomain({
   tables: {},
 })
 
-export const name = 'dsh-workbench'
+export const name = 'dsh-workbench-hub'
 export const inject = ['webServer', 'workspaceRegistry', 'storageDomain']
 
 function sendJson(response: ServerResponse, status: number, payload: unknown): void {

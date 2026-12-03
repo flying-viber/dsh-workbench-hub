@@ -1,9 +1,28 @@
 {
-  "name": "dsh-workbench",
+  "name": "dsh-workbench-hub",
   "version": "0.1.0",
-  "description": "工作台插件：聚合多工作空间下的大模型会话、指定文件及文件夹，提供沉浸式会话与多格式文件直接预览。",
+  "description": "DeepSeek Harness (DSH) 工作台聚合插件：支持自定义聚合多个工作空间下的大模型会话、指定文件、文件夹与定时任务，提供沉浸式会话续聊与 Word/Excel/PPT/Markdown/draw.io/PDF/代码等多格式文件直接预览。",
   "type": "module",
   "license": "MIT",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "workbench",
+    "workspace",
+    "preview",
+    "office",
+    "drawio",
+    "markdown"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flying-viber/dsh-workbench-hub.git"
+  },
+  "homepage": "https://github.com/flying-viber/dsh-workbench-hub#readme",
+  "bugs": {
+    "url": "https://github.com/flying-viber/dsh-workbench-hub/issues"
+  },
   "main": "./lib/index.js",
   "types": "./lib/types/index.d.ts",
   "exports": {
