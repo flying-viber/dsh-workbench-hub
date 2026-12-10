@@ -1,15 +1,37 @@
 import {
   DEFAULT_WORKBENCH_CONFIG,
+  makeTodoKey,
   type FileMetaResponse,
   type HostWorkspaceInfo,
   type WorkbenchConfig,
+  type WorkbenchProfile,
+  type WorkbenchTodoMap,
   type WorkbenchValidationRequest,
   type WorkbenchValidationResponse,
   type WorkspaceListResponse,
   type WorkspaceScanResponse,
 } from '../shared/types.js'
 
-const API_BASE = '/dsh-workbench/api'
+export function getDshProxyPrefix(): string {
+  if (typeof window === 'undefined') return ''
+  const explicit = (window as unknown as { __DSH_PROXY_PREFIX__?: string }).__DSH_PROXY_PREFIX__
+  if (typeof explicit === 'string' && explicit.startsWith('/')) {
+    return explicit.replace(/\/+$/, '')
+  }
+  const pathname = window.location.pathname || ''
+  if (pathname === '/dsh-proxy' || pathname.startsWith('/dsh-proxy/')) {
+    return '/dsh-proxy'
+  }
+  return ''
+}
+
+export function withDshProxyPrefix(path: string): string {
+  const prefix = getDshProxyPrefix()
+  if (!prefix || !path.startsWith('/') || path.startsWith(`${prefix}/`)) return path
+  return `${prefix}${path}`
+}
+
+const API_BASE = withDshProxyPrefix('/dsh-workbench/api')
 
 export interface WorkbenchStoreSnapshot {
   config: WorkbenchConfig
@@ -29,6 +51,7 @@ class WorkbenchConfigStore {
   }
   private listeners = new Set<() => void>()
   private inflightLoad: Promise<WorkbenchConfig> | null = null
+  private eventSource: EventSource | null = null
 
   getSnapshot = (): WorkbenchStoreSnapshot => this.snapshot
 
@@ -50,12 +73,30 @@ class WorkbenchConfigStore {
     }
   }
 
+  connectEvents(): () => void {
+    if (typeof EventSource === 'undefined') return () => {}
+    if (!this.eventSource) {
+      const es = new EventSource(`${API_BASE}/events`)
+      es.addEventListener('update', () => {
+        void this.ensureLoaded(true)
+      })
+      this.eventSource = es
+    }
+    return () => {
+      if (this.eventSource) {
+        this.eventSource.close()
+        this.eventSource = null
+      }
+    }
+  }
+
   async ensureLoaded(force = false): Promise<WorkbenchConfig> {
     if (this.snapshot.loaded && !force) return this.snapshot.config
     if (this.inflightLoad && !force) return this.inflightLoad
 
     this.emit({ loading: true, error: null })
-    const promise = (async () => {
+    let promise: Promise<WorkbenchConfig> | null = null
+    promise = (async () => {
       try {
         const res = await fetch(`${API_BASE}/config`, { credentials: 'same-origin' })
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -75,16 +116,21 @@ class WorkbenchConfigStore {
     return promise
   }
 
-  async saveConfig(next: WorkbenchConfig): Promise<WorkbenchConfig> {
+  async saveWorkbenches(workbenches: WorkbenchProfile[]): Promise<WorkbenchConfig> {
     const prev = this.snapshot.config
-    // Optimistic update for snappy UI
-    this.emit({ config: next, saving: true, error: null })
+    const optimistic: WorkbenchConfig = {
+      version: 2,
+      workbenches,
+      todos: prev.todos,
+    }
+    this.emit({ config: optimistic, saving: true, error: null })
     try {
+      // Omit `todos` in body so host preserves any concurrent LLM todo updates
       const res = await fetch(`${API_BASE}/config`, {
         method: 'PUT',
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(next),
+        body: JSON.stringify({ version: 2, workbenches }),
       })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
@@ -93,6 +139,62 @@ class WorkbenchConfigStore {
       const saved = (await res.json()) as WorkbenchConfig
       this.emit({ config: saved, loaded: true, saving: false, error: null })
       return saved
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      this.emit({ config: prev, saving: false, error: msg })
+      throw err
+    }
+  }
+
+  async setTodo(input: {
+    workspaceId: string
+    path: string
+    count: number
+    note?: string
+  }): Promise<WorkbenchTodoMap> {
+    const prev = this.snapshot.config
+    const key = makeTodoKey(input.workspaceId, input.path)
+    const nextCount = Math.max(0, Math.floor(input.count))
+    const optimisticTodos: WorkbenchTodoMap = { ...prev.todos }
+    if (nextCount <= 0) {
+      delete optimisticTodos[key]
+    } else {
+      optimisticTodos[key] = {
+        workspaceId: input.workspaceId,
+        path: input.path,
+        count: nextCount,
+        ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+        updatedAt: Date.now(),
+        updatedBy: 'user',
+      }
+    }
+    this.emit({ config: { ...prev, todos: optimisticTodos }, saving: true, error: null })
+    try {
+      const res = await fetch(`${API_BASE}/todos`, {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          workspaceId: input.workspaceId,
+          path: input.path,
+          count: nextCount,
+          note: input.note,
+          updatedBy: 'user',
+        }),
+      })
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        throw new Error((body as { error?: string }).error || `HTTP ${res.status}`)
+      }
+      const body = (await res.json()) as { todos: WorkbenchTodoMap }
+      const latest = this.snapshot.config
+      this.emit({
+        config: { ...latest, todos: body.todos },
+        loaded: true,
+        saving: false,
+        error: null,
+      })
+      return body.todos
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       this.emit({ config: prev, saving: false, error: msg })

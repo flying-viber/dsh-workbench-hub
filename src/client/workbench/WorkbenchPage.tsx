@@ -15,6 +15,8 @@ interface WorkspaceListItemLike {
 }
 
 export interface WorkbenchPageProps {
+  workbenchId?: string
+  conversationSlotName?: string
   useWorkspaces: <T>(selector: (state: { items: readonly WorkspaceListItemLike[]; archivedSessionIds?: readonly string[] }) => T) => T
   useSessions: <T>(selector: (state: { byId: Record<string, { id: string; title?: string; blank?: boolean; cwd?: string }> }) => T) => T
   SessionProvider: React.ComponentType<{ session?: SessionReference; children?: React.ReactNode }>
@@ -37,6 +39,8 @@ export interface WorkbenchPageProps {
 
 export function WorkbenchPage(props: WorkbenchPageProps) {
   const {
+    workbenchId,
+    conversationSlotName,
     useWorkspaces,
     useSessions,
     SessionProvider,
@@ -53,6 +57,11 @@ export function WorkbenchPage(props: WorkbenchPageProps) {
   const storeSnap = useSyncExternalStore(workbenchStore.subscribe, workbenchStore.getSnapshot)
   const { config, loaded } = storeSnap
 
+  const profile = useMemo(
+    () => config.workbenches.find((w) => w.id === workbenchId) ?? config.workbenches[0],
+    [config.workbenches, workbenchId],
+  )
+
   const clientWorkspaces = useWorkspaces((s) => s.items)
   const archivedIds = useWorkspaces((s) => s.archivedSessionIds ?? [])
   const sessionsById = useSessions((s) => s.byId)
@@ -60,7 +69,7 @@ export function WorkbenchPage(props: WorkbenchPageProps) {
   const [hostWorkspaces, setHostWorkspaces] = useState<Record<string, { id: string; title: string; path: string; sessionIds: string[] }>>({})
   const [validation, setValidation] = useState<WorkbenchValidationResponse | null>(null)
   const [selected, setSelected] = useState<SelectedTreeNode | null>(null)
-  const [treeWidth, setTreeWidth] = useState(268)
+  const [treeWidth, setTreeWidth] = useState(280)
   const [draggingResizer, setDraggingResizer] = useState(false)
   const dragStartRef = useRef<{ x: number; w: number } | null>(null)
 
@@ -100,13 +109,13 @@ export function WorkbenchPage(props: WorkbenchPageProps) {
 
   // Validate configured workspaces & file/folder paths against Host disk state
   useEffect(() => {
-    if (!loaded || config.workspaces.length === 0) {
+    if (!loaded || !profile || profile.workspaces.length === 0) {
       setValidation(null)
       return
     }
     let cancelled = false
     const payload = {
-      workspaces: config.workspaces.map((ws) => ({
+      workspaces: profile.workspaces.map((ws) => ({
         workspaceId: ws.workspaceId,
         paths: ws.items
           .filter((i): i is { id: string; kind: 'file' | 'folder'; target: string } => i.kind === 'file' || i.kind === 'folder')
@@ -121,15 +130,15 @@ export function WorkbenchPage(props: WorkbenchPageProps) {
     return () => {
       cancelled = true
     }
-  }, [loaded, config])
+  }, [loaded, profile])
 
   // Determine first selectable item in strict tree order
   const firstDefaultNode = useMemo<SelectedTreeNode | null>(() => {
-    if (!loaded) return null
-    if (config.showSchedule) {
+    if (!loaded || !profile) return null
+    if (profile.showSchedule) {
       return { kind: 'schedule', key: 'schedule' }
     }
-    for (const wsCfg of config.workspaces) {
+    for (const wsCfg of profile.workspaces) {
       const liveWs = workspacesById[wsCfg.workspaceId]
       const valState = validation?.workspaces[wsCfg.workspaceId]
       const wsInvalid = !liveWs || valState === 'missing' || valState === 'missing-dir'
@@ -164,32 +173,32 @@ export function WorkbenchPage(props: WorkbenchPageProps) {
       }
     }
     return null
-  }, [loaded, config, workspacesById, sessionsById, archivedSet, validation])
+  }, [loaded, profile, workspacesById, sessionsById, archivedSet, validation])
 
   // Auto-select first valid item on entry or when selected item becomes absent from config
   useEffect(() => {
-    if (!loaded) return
+    if (!loaded || !profile) return
     if (!selected) {
       if (firstDefaultNode) setSelected(firstDefaultNode)
       return
     }
-    if (selected.kind === 'schedule' && !config.showSchedule) {
+    if (selected.kind === 'schedule' && !profile.showSchedule) {
       setSelected(firstDefaultNode)
       return
     }
     if (selected.kind === 'session') {
-      const ws = config.workspaces.find((w) => w.workspaceId === selected.workspaceId)
+      const ws = profile.workspaces.find((w) => w.workspaceId === selected.workspaceId)
       const stillInConfig = ws?.items.some((i) => i.kind === 'session' && i.target === selected.sessionId)
       if (!stillInConfig) setSelected(firstDefaultNode)
     }
-  }, [loaded, selected, config, firstDefaultNode])
+  }, [loaded, selected, profile, firstDefaultNode])
 
   // Tree width resizer
   useEffect(() => {
     if (!draggingResizer) return
     const onMove = (e: MouseEvent) => {
       if (!dragStartRef.current) return
-      const nextW = Math.min(460, Math.max(190, dragStartRef.current.w + (e.clientX - dragStartRef.current.x)))
+      const nextW = Math.min(480, Math.max(200, dragStartRef.current.w + (e.clientX - dragStartRef.current.x)))
       setTreeWidth(nextW)
     }
     const onUp = () => {
@@ -213,15 +222,15 @@ export function WorkbenchPage(props: WorkbenchPageProps) {
     return out
   }, [restStandardProps, useWorkspaces, useSessions])
 
-  const hasAnyItem = config.showSchedule || config.workspaces.length > 0
+  const hasAnyItem = Boolean(profile && (profile.showSchedule || profile.workspaces.length > 0))
 
   if (loaded && !hasAnyItem) {
     return (
       <div className="dsh-wb-root" data-testid="workbench-empty-state">
         <div className="dsh-wb-empty">
-          <p className="dsh-wb-empty-title">工作台尚未配置展示内容</p>
+          <p className="dsh-wb-empty-title">「{profile?.name || '工作台'}」尚未配置展示内容</p>
           <p className="dsh-wb-empty-desc">
-            请在「系统设置 → 工作台设置」中开启定时任务，或添加需要聚合展示的工作空间、大模型会话、文件与文件夹。
+            请在「系统设置 → 工作台设置」中选中该工作台，开启定时任务，或添加需要聚合展示的工作空间、大模型会话、文件与文件夹。
           </p>
           {openSettings && (
             <button type="button" className="dsh-wb-btn dsh-wb-btn-primary" onClick={openSettings}>
@@ -233,11 +242,22 @@ export function WorkbenchPage(props: WorkbenchPageProps) {
     )
   }
 
+  if (!profile) {
+    return (
+      <div className="dsh-wb-root">
+        <div className="dsh-wb-empty">
+          <p className="dsh-wb-empty-desc">正在加载工作台...</p>
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <div className="dsh-wb-root" data-testid="workbench-page">
+    <div className="dsh-wb-root" data-testid={`workbench-page-${profile.id}`}>
       <div className="dsh-wb-tree-pane" style={{ width: treeWidth }}>
         <WorkbenchTree
-          config={config}
+          profile={profile}
+          todos={config.todos}
           workspacesById={workspacesById}
           sessionsById={sessionsById}
           archivedSessionIds={archivedSet}
@@ -274,6 +294,7 @@ export function WorkbenchPage(props: WorkbenchPageProps) {
             key={selected.sessionId}
             sessionId={selected.sessionId}
             workspaceTitle={selected.workspaceTitle}
+            slotName={conversationSlotName}
             sessionsService={sessionsService}
             SessionProvider={SessionProvider}
             renderSlot={renderSlot}

@@ -74,6 +74,7 @@ export function WorkbenchConversationSlot(props: WorkbenchConversationSlotProps)
 export interface ConversationHostViewProps {
   sessionId: string
   workspaceTitle?: string
+  slotName?: string
   sessionsService: SessionsServiceLike
   SessionProvider: React.ComponentType<{ session?: SessionReference; children?: React.ReactNode }>
   renderSlot: (key: string, owner: Record<string, unknown>) => React.ReactNode
@@ -83,6 +84,7 @@ export interface ConversationHostViewProps {
 export function ConversationHostView({
   sessionId,
   workspaceTitle,
+  slotName = 'workbench.conversation',
   sessionsService,
   SessionProvider,
   renderSlot,
@@ -133,7 +135,7 @@ export function ConversationHostView({
 
   return (
     <SessionProvider session={sessionRef}>
-      {renderSlot('workbench.conversation', { workspaceTitle, onOpenInMain })}
+      {renderSlot(slotName, { workspaceTitle, onOpenInMain })}
     </SessionProvider>
   )
 }

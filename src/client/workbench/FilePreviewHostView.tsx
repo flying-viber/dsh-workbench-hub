@@ -3,7 +3,7 @@ import { Marked } from 'marked'
 import hljs from 'highlight.js'
 import * as XLSX from 'xlsx'
 import type { FileMetaResponse } from '../../shared/types.js'
-import { fetchFileMeta, fileOfficeFallbackUrl, fileOfficePdfUrl, fileRawUrl } from '../api.js'
+import { fetchFileMeta, fileOfficeFallbackUrl, fileOfficePdfUrl, fileRawUrl, withDshProxyPrefix } from '../api.js'
 import { FileIcon } from '../icons.js'
 
 const markedInstance = new Marked({
@@ -329,7 +329,7 @@ function DrawioViewer({ xml, name }: { xml: string; name: string }) {
 
   useEffect(() => {
     let cancelled = false
-    fetch('/dsh-drawio/runtime/index.html', { method: 'HEAD', credentials: 'same-origin' })
+    fetch(withDshProxyPrefix('/dsh-drawio/runtime/index.html'), { method: 'HEAD', credentials: 'same-origin' })
       .then((res) => {
         if (!cancelled) setRuntimeAvailable(res.ok ? 'ready' : 'missing')
       })
@@ -401,7 +401,7 @@ function DrawioViewer({ xml, name }: { xml: string; name: string }) {
     )
   }
 
-  const src = `/dsh-drawio/runtime/index.html?embed=1&proto=json&spin=1&offline=1&local=1&ui=min&libraries=1&configure=1&noExitBtn=1&saveAndExit=0&dark=${dark ? '1' : '0'}`
+  const src = `${withDshProxyPrefix('/dsh-drawio/runtime/index.html')}?embed=1&proto=json&spin=1&offline=1&local=1&ui=min&libraries=1&configure=1&noExitBtn=1&saveAndExit=0&dark=${dark ? '1' : '0'}`
   return <iframe ref={frameRef} className="dsh-wb-iframe" src={src} title={name} data-testid="wb-drawio-frame" />
 }
 

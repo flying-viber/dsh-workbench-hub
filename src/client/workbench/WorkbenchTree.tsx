@@ -1,8 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import type {
-  WorkbenchConfig,
-  WorkbenchValidationResponse,
-  WorkspaceFsEntry,
+import {
+  computeFolderTodoStats,
+  makeTodoKey,
+  type FolderTodoStats,
+  type WorkbenchProfile,
+  type WorkbenchTodoEntry,
+  type WorkbenchTodoMap,
+  type WorkbenchValidationResponse,
+  type WorkspaceFsEntry,
 } from '../../shared/types.js'
 import { listWorkspaceDir } from '../api.js'
 import {
@@ -11,6 +16,7 @@ import {
   IconFolder,
   IconSchedule,
   IconSession,
+  IconTodo,
   IconWorkspace,
 } from '../icons.js'
 
@@ -30,7 +36,8 @@ interface DirCacheState {
 }
 
 export interface WorkbenchTreeProps {
-  config: WorkbenchConfig
+  profile: WorkbenchProfile
+  todos: WorkbenchTodoMap
   workspacesById: Record<string, { id: string; title: string; path: string; sessionIds: string[] }>
   sessionsById: Record<string, { id: string; title?: string }>
   archivedSessionIds: Set<string>
@@ -39,12 +46,49 @@ export interface WorkbenchTreeProps {
   onSelect: (node: SelectedTreeNode) => void
 }
 
+function buildFileTodoTooltip(entry: WorkbenchTodoEntry): string {
+  const lines = [`待办事项：${entry.count} 项`]
+  if (entry.note) lines.push(`说明：${entry.note}`)
+  if (entry.updatedBy === 'llm') lines.push('来源：大模型自动更新')
+  else if (entry.updatedBy === 'user') lines.push('来源：手动设置')
+  return lines.join('\n')
+}
+
+function buildFolderTodoTooltip(stats: FolderTodoStats): string {
+  const lines = [`待办事项汇总：共 ${stats.totalCount} 项`]
+  if (stats.ownCount > 0) {
+    lines.push(`当前文件夹自身：${stats.ownCount} 项${stats.ownNote ? `（${stats.ownNote}）` : ''}`)
+  }
+  if (stats.childrenCount > 0) {
+    lines.push(`子项待办合计：${stats.childrenCount} 项`)
+    for (const child of stats.childrenDetails.slice(0, 6)) {
+      const shortName = child.path.split('/').pop() || child.path
+      lines.push(`  • ${shortName}: ${child.count}${child.note ? `（${child.note}）` : ''}`)
+    }
+    if (stats.childrenDetails.length > 6) {
+      lines.push(`  • 等其余 ${stats.childrenDetails.length - 6} 项...`)
+    }
+  }
+  return lines.join('\n')
+}
+
+function TodoBadge({ count, tooltip }: { count: number; tooltip?: string }) {
+  if (!count || count <= 0) return null
+  return (
+    <span className="dsh-wb-todo-badge" title={tooltip || `待办: ${count}`} data-testid="wb-todo-badge">
+      <IconTodo size={11} />
+      <span>待办:{count}</span>
+    </span>
+  )
+}
+
 function FolderSubTree({
   workspaceId,
   relPath,
   name,
   depth,
   invalid,
+  todos,
   expandedFolders,
   dirCache,
   selected,
@@ -56,6 +100,7 @@ function FolderSubTree({
   name: string
   depth: number
   invalid: boolean
+  todos: WorkbenchTodoMap
   expandedFolders: Set<string>
   dirCache: Record<string, DirCacheState>
   selected: SelectedTreeNode | null
@@ -66,6 +111,7 @@ function FolderSubTree({
   const isExpanded = expandedFolders.has(cacheKey)
   const state = dirCache[cacheKey]
   const padLeft = 10 + depth * 16
+  const folderStats = computeFolderTodoStats(todos, workspaceId, relPath)
 
   return (
     <div>
@@ -77,7 +123,7 @@ function FolderSubTree({
         onClick={() => {
           if (!invalid) onToggleFolder(workspaceId, relPath)
         }}
-        title={relPath}
+        title={folderStats.totalCount > 0 ? `${relPath}\n${buildFolderTodoTooltip(folderStats)}` : relPath}
       >
         <span className="dsh-wb-node-chevron">
           <IconChevron size={11} expanded={isExpanded && !invalid} />
@@ -86,6 +132,9 @@ function FolderSubTree({
           <IconFolder size={15} open={isExpanded && !invalid} />
         </span>
         <span className="dsh-wb-node-label">{name}</span>
+        {!invalid && folderStats.totalCount > 0 && (
+          <TodoBadge count={folderStats.totalCount} tooltip={buildFolderTodoTooltip(folderStats)} />
+        )}
         {invalid && <span className="dsh-wb-node-tag">已失效</span>}
       </button>
 
@@ -118,6 +167,7 @@ function FolderSubTree({
                     name={entry.name}
                     depth={depth + 1}
                     invalid={false}
+                    todos={todos}
                     expandedFolders={expandedFolders}
                     dirCache={dirCache}
                     selected={selected}
@@ -127,6 +177,7 @@ function FolderSubTree({
                 )
               }
               const fileKey = selectionKeyForItem(workspaceId, 'file', entry.path)
+              const todoEntry = todos[makeTodoKey(workspaceId, entry.path)]
               return (
                 <button
                   key={entry.path}
@@ -135,13 +186,16 @@ function FolderSubTree({
                   style={{ paddingLeft: padLeft + 16 }}
                   data-selected={selected?.key === fileKey}
                   onClick={() => onSelectFile(workspaceId, entry.path)}
-                  title={entry.path}
+                  title={todoEntry ? `${entry.path}\n${buildFileTodoTooltip(todoEntry)}` : entry.path}
                 >
                   <span className="dsh-wb-node-chevron" />
                   <span className="dsh-wb-node-icon">
                     <FileIcon filename={entry.name} size={15} />
                   </span>
                   <span className="dsh-wb-node-label">{entry.name}</span>
+                  {todoEntry && todoEntry.count > 0 && (
+                    <TodoBadge count={todoEntry.count} tooltip={buildFileTodoTooltip(todoEntry)} />
+                  )}
                 </button>
               )
             })}
@@ -152,7 +206,8 @@ function FolderSubTree({
 }
 
 export function WorkbenchTree({
-  config,
+  profile,
+  todos,
   workspacesById,
   sessionsById,
   archivedSessionIds,
@@ -230,7 +285,7 @@ export function WorkbenchTree({
 
   return (
     <div className="dsh-wb-tree-scroll" data-testid="wb-tree">
-      {config.showSchedule && (
+      {profile.showSchedule && (
         <button
           type="button"
           className="dsh-wb-node"
@@ -246,7 +301,7 @@ export function WorkbenchTree({
         </button>
       )}
 
-      {config.workspaces.map((wsCfg) => {
+      {profile.workspaces.map((wsCfg) => {
         const liveWs = workspacesById[wsCfg.workspaceId]
         const wsTitle = liveWs?.title || wsCfg.cachedTitle || wsCfg.workspaceId
         const valState = validation?.workspaces[wsCfg.workspaceId]
@@ -326,6 +381,7 @@ export function WorkbenchTree({
                       name={folderName}
                       depth={1}
                       invalid={folderInvalid}
+                      todos={todos}
                       expandedFolders={expandedFolders}
                       dirCache={dirCache}
                       selected={selected}
@@ -340,6 +396,7 @@ export function WorkbenchTree({
                 const fileInvalid = wsInvalid || pathExists === false
                 const fileName = item.target.split('/').pop() || item.target
                 const fileKey = selectionKeyForItem(wsCfg.workspaceId, 'file', item.target)
+                const todoEntry = todos[makeTodoKey(wsCfg.workspaceId, item.target)]
 
                 return (
                   <button
@@ -350,13 +407,16 @@ export function WorkbenchTree({
                     data-selected={selected?.key === fileKey}
                     data-invalid={fileInvalid || undefined}
                     onClick={() => handleSelectFile(wsCfg.workspaceId, item.target, fileInvalid)}
-                    title={item.target}
+                    title={todoEntry ? `${item.target}\n${buildFileTodoTooltip(todoEntry)}` : item.target}
                   >
                     <span className="dsh-wb-node-chevron" />
                     <span className="dsh-wb-node-icon">
                       <FileIcon filename={fileName} size={15} />
                     </span>
                     <span className="dsh-wb-node-label">{fileName}</span>
+                    {!fileInvalid && todoEntry && todoEntry.count > 0 && (
+                      <TodoBadge count={todoEntry.count} tooltip={buildFileTodoTooltip(todoEntry)} />
+                    )}
                     {fileInvalid && <span className="dsh-wb-node-tag">已失效</span>}
                   </button>
                 )
