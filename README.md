@@ -52,11 +52,13 @@
 
 ## 界面截图
 
-### 1. 系统设置 → 工作台设置（多工作台管理与 12 种自定义图标）
-![工作台设置-多工作台与图标选择](docs/screenshots/01-settings.png)
+### 1. 系统设置 → 工作台设置（多工作台管理与自定义选择工作台下所属的模型会话、文件及文件夹）
+<img width="1569" height="1572" alt="image" src="https://github.com/user-attachments/assets/2f462ff3-0966-40e0-9a87-8aa439691e88" />
 
-### 2. 系统设置 → 已配置展示列表（拖拽排序与行内待办设置）
-![工作台设置-拖拽排序与待办设置](docs/screenshots/01-settings-todos.png)
+
+### 2. 系统设置 → 已配置展示列表（拖拽排序与行内待办设置,也可通过大模型设置待办事项）
+<img width="1578" height="1562" alt="image" src="https://github.com/user-attachments/assets/29ae1b07-06cf-4111-8184-a610adcbef54" />
+
 
 ### 3. 工作台主界面 · 定时任务视图（多工作台侧边栏与待办角标）
 ![工作台-定时任务](docs/screenshots/02-workbench-schedule.png)
