@@ -1,6 +1,6 @@
 {
   "name": "dsh-workbench-hub",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "DeepSeek Harness (DSH) 工作台聚合插件：支持自定义聚合多个工作空间下的大模型会话、指定文件、文件夹与定时任务，提供沉浸式会话续聊与 Word/Excel/PPT/Markdown/draw.io/PDF/代码等多格式文件直接预览。",
   "type": "module",
   "license": "MIT",
