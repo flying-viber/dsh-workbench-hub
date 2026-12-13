@@ -374,6 +374,7 @@ export function apply(ctx: Context): void {
             id: SETTINGS_SECTION_ID,
             order: 95,
             label: () => t('settingsNav'),
+            inject: () => ({ slots }),
           },
           WorkbenchSettingsSection as unknown as React.ComponentType<never>,
         ),

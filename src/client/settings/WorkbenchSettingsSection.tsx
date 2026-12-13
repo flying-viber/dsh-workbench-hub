@@ -6,6 +6,7 @@ import {
   type WorkbenchIconId,
   type WorkbenchItemConfig,
   type WorkbenchNodeKind,
+  type WorkbenchOfficeEngine,
   type WorkbenchProfile,
   type WorkbenchWorkspaceConfig,
   type WorkspaceFsEntry,
@@ -37,8 +38,19 @@ interface WorkspaceEntryLike {
   sessionIds: readonly string[]
 }
 
+interface SlotEntryLike {
+  options?: { key?: string }
+  key?: string
+}
+
+interface SlotsServiceLike {
+  entriesOfSlot: (key: string) => readonly SlotEntryLike[]
+  subscribe: (key: string, fn: () => void) => () => void
+}
+
 export interface WorkbenchSettingsProps {
   close: () => void
+  slots?: SlotsServiceLike
   useWorkspaces?: <T>(selector: (state: { items: readonly WorkspaceEntryLike[]; archivedSessionIds?: readonly string[] }) => T) => T
   useSessions?: <T>(selector: (state: { byId: Record<string, SessionSummaryLike> }) => T) => T
 }
@@ -145,9 +157,47 @@ function InlineTodoInput({
   )
 }
 
-export function WorkbenchSettingsSection({ useWorkspaces, useSessions }: WorkbenchSettingsProps) {
+export function WorkbenchSettingsSection({ slots, useWorkspaces, useSessions }: WorkbenchSettingsProps) {
   const storeSnap = useSyncExternalStore(workbenchStore.subscribe, workbenchStore.getSnapshot)
   const { config, loaded, loading, saving, error: storeError } = storeSnap
+
+  // Detect whether dsh-fast-office is currently installed & active in document preview slot
+  const [docSlotVersion, setDocSlotVersion] = useState(0)
+  useEffect(() => {
+    if (!slots) return
+    return slots.subscribe('sidebar.right.tab.document', () => setDocSlotVersion((v) => v + 1))
+  }, [slots])
+
+  const fastOfficeDetected = useMemo(() => {
+    void docSlotVersion
+    if (!slots) return false
+    try {
+      return slots
+        .entriesOfSlot('sidebar.right.tab.document')
+        .some((e) => (e.options?.key ?? e.key) === 'dsh-fast-office:document')
+    } catch {
+      return false
+    }
+  }, [slots, docSlotVersion])
+
+  const officeEngine: WorkbenchOfficeEngine = config.officeEngine === 'fast-office' ? 'fast-office' : 'builtin'
+
+  const handleSelectOfficeEngine = useCallback(
+    async (next: WorkbenchOfficeEngine) => {
+      if (next === officeEngine) return
+      try {
+        await workbenchStore.saveOfficeEngine(next)
+        setNotice(
+          next === 'fast-office'
+            ? '已切换为 dsh-fast-office 套件，工作台打开 Word / Excel / PPT 将启用编辑功能'
+            : '已切换为内置只读引擎（OfficeKit + SheetJS）',
+        )
+      } catch (err) {
+        setNotice(`保存 Office 引擎设置失败：${err instanceof Error ? err.message : String(err)}`)
+      }
+    },
+    [officeEngine],
+  )
 
   const clientWorkspaces = useWorkspaces ? useWorkspaces((s) => s.items) : []
   const archivedIds = useWorkspaces ? useWorkspaces((s) => s.archivedSessionIds ?? []) : []
@@ -559,6 +609,65 @@ export function WorkbenchSettingsSection({ useWorkspaces, useSessions }: Workben
     <div className="dsh-wb-settings" data-testid="workbench-settings">
       <div className="dsh-wb-banner">
         在此页面可自定义添加多个独立工作台（如「数据治理工作台」「视频剪辑工作台」），每个工作台都会独立显示在左侧主菜单中并拥有各自的配置。文件与文件夹的待办事项既可由大模型通过内置工具 <code>workbench_set_todo</code> 或 API 自动更新，也可在下方「已配置展示列表」中手动设置。
+      </div>
+
+      {/* Office document viewer / editor engine */}
+      <div className="dsh-wb-card" data-testid="wb-office-engine-card">
+        <div className="dsh-wb-row-between">
+          <div>
+            <h3 className="dsh-wb-card-title">Office 文档渲染与编辑引擎（全局设置）</h3>
+            <p className="dsh-wb-card-sub">
+              选择工作台打开 Word / Excel / PPT 文件时使用的渲染引擎。默认使用宿主内置只读方案，也可启用已安装的 <code>dsh-fast-office</code> 插件获得在线编辑与保存能力。
+            </p>
+          </div>
+          <span
+            className="dsh-wb-status-badge"
+            data-state={fastOfficeDetected ? 'ready' : 'missing'}
+            data-testid="wb-fast-office-status"
+          >
+            {fastOfficeDetected ? '已检测到 dsh-fast-office' : '未检测到 dsh-fast-office'}
+          </span>
+        </div>
+
+        <div className="dsh-wb-engine-grid" role="radiogroup" aria-label="Office 文档渲染与编辑引擎">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={officeEngine === 'builtin'}
+            className="dsh-wb-engine-option"
+            data-selected={officeEngine === 'builtin'}
+            disabled={saving}
+            onClick={() => void handleSelectOfficeEngine('builtin')}
+            data-testid="wb-engine-builtin"
+          >
+            <div className="dsh-wb-engine-option-head">
+              <span className="dsh-wb-engine-radio" data-selected={officeEngine === 'builtin'} />
+              <span className="dsh-wb-engine-title">内置引擎（默认，只读预览）</span>
+            </div>
+            <p className="dsh-wb-engine-desc">
+              使用宿主内置 OfficeKit 引擎转换 Word / PPT，前端使用 SheetJS（xlsx）解析渲染 Excel 表格。轻量稳定，不依赖第三方 Office 插件。
+            </p>
+          </button>
+
+          <button
+            type="button"
+            role="radio"
+            aria-checked={officeEngine === 'fast-office'}
+            className="dsh-wb-engine-option"
+            data-selected={officeEngine === 'fast-office'}
+            disabled={saving}
+            onClick={() => void handleSelectOfficeEngine('fast-office')}
+            data-testid="wb-engine-fast-office"
+          >
+            <div className="dsh-wb-engine-option-head">
+              <span className="dsh-wb-engine-radio" data-selected={officeEngine === 'fast-office'} />
+              <span className="dsh-wb-engine-title">集成 dsh-fast-office 套件（支持在线编辑）</span>
+            </div>
+            <p className="dsh-wb-engine-desc">
+              调用已安装的 <code>dsh-fast-office</code>（OnlyOffice 内核）打开 Word / Excel / PPT，支持快速预览、在线编辑与写回保存。若插件未启用或工作空间无会话，将自动降级为内置只读预览。
+            </p>
+          </button>
+        </div>
       </div>
 
       {/* 0. Multi-workbench switcher & manager */}

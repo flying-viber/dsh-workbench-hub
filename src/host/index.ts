@@ -16,6 +16,7 @@ import {
   type WorkbenchConfig,
   type WorkbenchConfigV1,
   type WorkbenchIconId,
+  type WorkbenchOfficeEngine,
   type WorkbenchProfile,
   type WorkbenchTodoEntry,
   type WorkbenchTodoMap,
@@ -93,6 +94,7 @@ const workbenchConfigV2Schema = z.object({
   version: z.literal(2),
   workbenches: z.array(workbenchProfileSchema),
   todos: z.record(z.string(), workbenchTodoEntrySchema).optional(),
+  officeEngine: z.enum(['builtin', 'fast-office']).optional(),
 })
 
 const workbenchStorageSchema = z.union([workbenchConfigV2Schema, workbenchConfigV1Schema])
@@ -203,9 +205,26 @@ function sanitizeTodos(input: Record<string, WorkbenchTodoEntry> | undefined): W
   return out
 }
 
+function sanitizeOfficeEngine(
+  engine: string | undefined,
+  fallback?: WorkbenchOfficeEngine,
+): WorkbenchOfficeEngine {
+  if (engine === 'fast-office' || engine === 'builtin') return engine
+  return fallback === 'fast-office' ? 'fast-office' : 'builtin'
+}
+
 function normalizeStoredConfig(
-  raw: WorkbenchConfig | WorkbenchConfigV1 | { version: 2; workbenches: Array<Omit<WorkbenchProfile, 'icon'> & { icon?: string }>; todos?: WorkbenchTodoMap },
+  raw:
+    | WorkbenchConfig
+    | WorkbenchConfigV1
+    | {
+        version: 2
+        workbenches: Array<Omit<WorkbenchProfile, 'icon'> & { icon?: string }>
+        todos?: WorkbenchTodoMap
+        officeEngine?: string
+      },
   fallbackTodos?: WorkbenchTodoMap,
+  fallbackOfficeEngine?: WorkbenchOfficeEngine,
 ): WorkbenchConfig {
   if (raw.version === 1) {
     return {
@@ -220,6 +239,7 @@ function normalizeStoredConfig(
         },
       ],
       todos: sanitizeTodos(fallbackTodos),
+      officeEngine: sanitizeOfficeEngine(undefined, fallbackOfficeEngine),
     }
   }
 
@@ -243,6 +263,7 @@ function normalizeStoredConfig(
     version: 2,
     workbenches,
     todos: sanitizeTodos(raw.todos !== undefined ? raw.todos : fallbackTodos),
+    officeEngine: sanitizeOfficeEngine(raw.officeEngine, fallbackOfficeEngine),
   }
 }
 
@@ -675,8 +696,8 @@ export function apply(ctx: Context): void {
           const saved = await runExclusive(async () => {
             const domain = await domainPromise
             const current = normalizeStoredConfig(domain.global.get() as WorkbenchConfig | WorkbenchConfigV1)
-            // Preserve existing todos if caller did not explicitly include `todos`
-            const sanitized = normalizeStoredConfig(parsed.data as never, current.todos)
+            // Preserve existing todos and officeEngine if caller did not explicitly include them
+            const sanitized = normalizeStoredConfig(parsed.data as never, current.todos, current.officeEngine)
             await domain.global.set(sanitized)
             broadcastUpdate('config')
             return sanitized

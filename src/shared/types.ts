@@ -71,10 +71,13 @@ export interface WorkbenchConfigV1 {
   workspaces: WorkbenchWorkspaceConfig[]
 }
 
+export type WorkbenchOfficeEngine = 'builtin' | 'fast-office'
+
 export interface WorkbenchConfig {
   version: 2
   workbenches: WorkbenchProfile[]
   todos: WorkbenchTodoMap
+  officeEngine: WorkbenchOfficeEngine
 }
 
 export const DEFAULT_WORKBENCH_ID = 'workbench-default'
@@ -91,6 +94,7 @@ export const DEFAULT_WORKBENCH_CONFIG: WorkbenchConfig = {
     },
   ],
   todos: {},
+  officeEngine: 'builtin',
 }
 
 export function makeTodoKey(workspaceId: string, relPosixPath: string): string {

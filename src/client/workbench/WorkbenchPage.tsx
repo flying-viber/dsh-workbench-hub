@@ -222,6 +222,14 @@ export function WorkbenchPage(props: WorkbenchPageProps) {
     return out
   }, [restStandardProps, useWorkspaces, useSessions])
 
+  const selectedWorkspaceSessionId = useMemo(() => {
+    if (!selected || selected.kind !== 'file') return undefined
+    const ws = workspacesById[selected.workspaceId]
+    if (!ws || ws.sessionIds.length === 0) return undefined
+    const active = ws.sessionIds.find((sid) => !archivedSet.has(sid) && Boolean(sessionsById[sid]))
+    return active ?? ws.sessionIds[0]
+  }, [selected, workspacesById, archivedSet, sessionsById])
+
   const hasAnyItem = Boolean(profile && (profile.showSchedule || profile.workspaces.length > 0))
 
   if (loaded && !hasAnyItem) {
@@ -312,6 +320,9 @@ export function WorkbenchPage(props: WorkbenchPageProps) {
             key={`${selected.workspaceId}:${selected.path}`}
             workspaceId={selected.workspaceId}
             path={selected.path}
+            sessionId={selectedWorkspaceSessionId}
+            officeEngine={config.officeEngine}
+            slots={slots}
           />
         )}
       </div>

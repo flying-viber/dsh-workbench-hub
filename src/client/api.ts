@@ -4,6 +4,7 @@ import {
   type FileMetaResponse,
   type HostWorkspaceInfo,
   type WorkbenchConfig,
+  type WorkbenchOfficeEngine,
   type WorkbenchProfile,
   type WorkbenchTodoMap,
   type WorkbenchValidationRequest,
@@ -122,6 +123,7 @@ class WorkbenchConfigStore {
       version: 2,
       workbenches,
       todos: prev.todos,
+      officeEngine: prev.officeEngine ?? 'builtin',
     }
     this.emit({ config: optimistic, saving: true, error: null })
     try {
@@ -130,7 +132,43 @@ class WorkbenchConfigStore {
         method: 'PUT',
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ version: 2, workbenches }),
+        body: JSON.stringify({
+          version: 2,
+          workbenches,
+          officeEngine: prev.officeEngine ?? 'builtin',
+        }),
+      })
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        throw new Error((body as { error?: string }).error || `HTTP ${res.status}`)
+      }
+      const saved = (await res.json()) as WorkbenchConfig
+      this.emit({ config: saved, loaded: true, saving: false, error: null })
+      return saved
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      this.emit({ config: prev, saving: false, error: msg })
+      throw err
+    }
+  }
+
+  async saveOfficeEngine(officeEngine: WorkbenchOfficeEngine): Promise<WorkbenchConfig> {
+    const prev = this.snapshot.config
+    const optimistic: WorkbenchConfig = {
+      ...prev,
+      officeEngine,
+    }
+    this.emit({ config: optimistic, saving: true, error: null })
+    try {
+      const res = await fetch(`${API_BASE}/config`, {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          version: 2,
+          workbenches: prev.workbenches,
+          officeEngine,
+        }),
       })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))

@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Marked } from 'marked'
 import hljs from 'highlight.js'
 import * as XLSX from 'xlsx'
-import type { FileMetaResponse } from '../../shared/types.js'
+import type { FileMetaResponse, WorkbenchOfficeEngine } from '../../shared/types.js'
 import { fetchFileMeta, fileOfficeFallbackUrl, fileOfficePdfUrl, fileRawUrl, withDshProxyPrefix } from '../api.js'
 import { FileIcon } from '../icons.js'
 
@@ -472,16 +472,110 @@ function CodeViewer({ text, ext }: { text: string; ext: string }) {
   )
 }
 
+const FAST_OFFICE_SLOT_NAME = 'sidebar.right.tab.document'
+const FAST_OFFICE_SLOT_KEY = 'dsh-fast-office:document'
+const FAST_OFFICE_EXTS = new Set([
+  'docx',
+  'doc',
+  'odt',
+  'rtf',
+  'xlsx',
+  'xls',
+  'ods',
+  'csv',
+  'pptx',
+  'ppt',
+  'odp',
+])
+
+interface DocumentSlotEntryLike {
+  options?: { key?: string }
+  key?: string
+  component: React.ComponentType<Record<string, unknown>>
+}
+
+interface SlotsServiceLike {
+  entriesOfSlot: (key: string) => readonly DocumentSlotEntryLike[]
+  subscribe: (key: string, fn: () => void) => () => void
+}
+
+function buildSessionResourceAddress(sessionId: string, relPosixPath: string): string {
+  const encodedSegments = relPosixPath
+    .split('/')
+    .filter(Boolean)
+    .map((seg) => encodeURIComponent(seg))
+    .join('/')
+  return `dsh-resource://file/session/${encodeURIComponent(sessionId)}/${encodedSegments}`
+}
+
+class FastOfficeErrorBoundary extends Component<
+  { children: React.ReactNode; onFallback?: () => void },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null }
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="dsh-wb-empty" data-testid="wb-fast-office-error">
+          <p className="dsh-wb-empty-title">dsh-fast-office 视图渲染异常</p>
+          <p className="dsh-wb-empty-desc">{this.state.error.message}</p>
+          {this.props.onFallback && (
+            <button type="button" className="dsh-wb-btn dsh-wb-btn-sm" onClick={this.props.onFallback}>
+              临时切换为内置只读预览
+            </button>
+          )}
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 export interface FilePreviewHostViewProps {
   workspaceId: string
   path: string
+  sessionId?: string
+  officeEngine?: WorkbenchOfficeEngine
+  slots?: SlotsServiceLike
 }
 
-export function FilePreviewHostView({ workspaceId, path }: FilePreviewHostViewProps) {
+export function FilePreviewHostView({
+  workspaceId,
+  path,
+  sessionId,
+  officeEngine = 'builtin',
+  slots,
+}: FilePreviewHostViewProps) {
   const [meta, setMeta] = useState<FileMetaResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const [docSlotVersion, setDocSlotVersion] = useState(0)
+  const [forceBuiltin, setForceBuiltin] = useState(false)
+
+  useEffect(() => {
+    setForceBuiltin(false)
+  }, [workspaceId, path, officeEngine])
+
+  useEffect(() => {
+    if (!slots) return
+    return slots.subscribe(FAST_OFFICE_SLOT_NAME, () => setDocSlotVersion((v) => v + 1))
+  }, [slots])
+
+  const fastOfficeEntry = useMemo(() => {
+    void docSlotVersion
+    if (!slots) return undefined
+    try {
+      return slots
+        .entriesOfSlot(FAST_OFFICE_SLOT_NAME)
+        .find((e) => (e.options?.key ?? e.key) === FAST_OFFICE_SLOT_KEY)
+    } catch {
+      return undefined
+    }
+  }, [slots, docSlotVersion])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -507,6 +601,33 @@ export function FilePreviewHostView({ workspaceId, path }: FilePreviewHostViewPr
   const fileName = path.split('/').pop() || path
   const downloadHref = fileRawUrl(workspaceId, path, true)
 
+  const extLower = (meta?.ext || fileName.split('.').pop() || '').toLowerCase()
+  const isFastOfficeCandidate = officeEngine === 'fast-office' && !forceBuiltin && FAST_OFFICE_EXTS.has(extLower)
+  const canUseFastOffice = Boolean(isFastOfficeCandidate && fastOfficeEntry && sessionId)
+  const fastOfficeFallbackNotice = isFastOfficeCandidate && !canUseFastOffice
+    ? !fastOfficeEntry
+      ? '当前已选择 dsh-fast-office 引擎，但未检测到已启用的 dsh-fast-office 插件，已自动降级为内置只读预览。'
+      : '当前工作空间暂无可用会话，无法启用 dsh-fast-office 编辑，已自动降级为内置只读预览（请先在该工作空间新建一个会话）。'
+    : null
+
+  const rendererContent = useMemo(
+    () => ({
+      kind: 'renderer' as const,
+      revision: reloadKey,
+      loaded: () => {},
+      failed: () => {},
+      reload: () => setReloadKey((k) => k + 1),
+    }),
+    [reloadKey],
+  )
+
+  const fastOfficeResourceAddress = useMemo(
+    () => (canUseFastOffice && sessionId ? buildSessionResourceAddress(sessionId, path) : ''),
+    [canUseFastOffice, sessionId, path],
+  )
+
+  const FastOfficeComp = fastOfficeEntry?.component
+
   return (
     <div className="dsh-wb-preview-wrap" data-testid="wb-file-preview">
       <div className="dsh-wb-preview-toolbar">
@@ -515,6 +636,7 @@ export function FilePreviewHostView({ workspaceId, path }: FilePreviewHostViewPr
           <span className="dsh-wb-preview-name" title={fileName}>{fileName}</span>
           <span className="dsh-wb-preview-path" title={path}>{path}</span>
           {meta && <span className="dsh-wb-pill">{formatBytes(meta.size)}</span>}
+          {canUseFastOffice && <span className="dsh-wb-pill">dsh-fast-office</span>}
         </div>
         <div className="dsh-wb-preview-actions">
           <button
@@ -531,7 +653,13 @@ export function FilePreviewHostView({ workspaceId, path }: FilePreviewHostViewPr
         </div>
       </div>
 
-      <div className="dsh-wb-preview-body">
+      {fastOfficeFallbackNotice && (
+        <div className="dsh-wb-fallback-bar" data-testid="wb-fast-office-fallback-notice">
+          {fastOfficeFallbackNotice}
+        </div>
+      )}
+
+      <div className="dsh-wb-preview-body" data-mode={canUseFastOffice ? 'fast-office' : 'builtin'}>
         {loading ? (
           <div className="dsh-wb-empty">
             <p className="dsh-wb-empty-desc">正在加载「{fileName}」...</p>
@@ -540,6 +668,15 @@ export function FilePreviewHostView({ workspaceId, path }: FilePreviewHostViewPr
           <div className="dsh-wb-empty" data-testid="wb-file-error">
             <p className="dsh-wb-empty-title">文件无法打开</p>
             <p className="dsh-wb-empty-desc">{error || '文件可能已被移动或删除。'}（路径：{path}）</p>
+          </div>
+        ) : canUseFastOffice && FastOfficeComp ? (
+          <div className="dsh-wb-fast-office-wrap" data-testid="wb-fast-office-view">
+            <FastOfficeErrorBoundary onFallback={() => setForceBuiltin(true)}>
+              <FastOfficeComp
+                resourceAddress={fastOfficeResourceAddress}
+                content={rendererContent}
+              />
+            </FastOfficeErrorBoundary>
           </div>
         ) : meta.previewKind === 'office-pdf' ? (
           <OfficePdfViewer workspaceId={workspaceId} path={path} name={meta.name} ext={meta.ext} reloadKey={reloadKey} />
