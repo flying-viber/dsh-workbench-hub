@@ -222,6 +222,11 @@ export function WorkbenchPage(props: WorkbenchPageProps) {
     return out
   }, [restStandardProps, useWorkspaces, useSessions])
 
+  const selectedWorkspacePath = useMemo(() => {
+    if (!selected || selected.kind !== 'file') return undefined
+    return workspacesById[selected.workspaceId]?.path || undefined
+  }, [selected, workspacesById])
+
   const selectedWorkspaceSessionId = useMemo(() => {
     if (!selected || selected.kind !== 'file') return undefined
     const ws = workspacesById[selected.workspaceId]
@@ -319,6 +324,7 @@ export function WorkbenchPage(props: WorkbenchPageProps) {
           <FilePreviewHostView
             key={`${selected.workspaceId}:${selected.path}`}
             workspaceId={selected.workspaceId}
+            workspacePath={selectedWorkspacePath}
             path={selected.path}
             sessionId={selectedWorkspaceSessionId}
             officeEngine={config.officeEngine}

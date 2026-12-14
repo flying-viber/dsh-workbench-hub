@@ -324,18 +324,36 @@ function ExcelViewer({ workspaceId, path, ext, reloadKey }: { workspaceId: strin
 
 function DrawioViewer({ xml, name }: { xml: string; name: string }) {
   const frameRef = useRef<HTMLIFrameElement | null>(null)
+  const [runtimeUrl, setRuntimeUrl] = useState<string | null>(null)
   const [runtimeAvailable, setRuntimeAvailable] = useState<'checking' | 'ready' | 'missing'>('checking')
   const [dark] = useState(() => isDarkTheme())
 
   useEffect(() => {
     let cancelled = false
-    fetch(withDshProxyPrefix('/dsh-drawio/runtime/index.html'), { method: 'HEAD', credentials: 'same-origin' })
-      .then((res) => {
-        if (!cancelled) setRuntimeAvailable(res.ok ? 'ready' : 'missing')
-      })
-      .catch(() => {
-        if (!cancelled) setRuntimeAvailable('missing')
-      })
+    const candidates = [
+      withDshProxyPrefix('/dsh-fast-office/drawio/index.html'),
+      withDshProxyPrefix('/dsh-drawio/runtime/index.html'),
+    ]
+    ;(async () => {
+      for (const candidate of candidates) {
+        try {
+          const res = await fetch(candidate, { method: 'HEAD', credentials: 'same-origin' })
+          if (res.ok) {
+            if (!cancelled) {
+              setRuntimeUrl(candidate)
+              setRuntimeAvailable('ready')
+            }
+            return
+          }
+        } catch {
+          // try next runtime candidate
+        }
+      }
+      if (!cancelled) {
+        setRuntimeUrl(null)
+        setRuntimeAvailable('missing')
+      }
+    })()
     return () => {
       cancelled = true
     }
@@ -389,11 +407,11 @@ function DrawioViewer({ xml, name }: { xml: string; name: string }) {
     )
   }
 
-  if (runtimeAvailable === 'missing') {
+  if (runtimeAvailable === 'missing' || !runtimeUrl) {
     return (
       <div className="dsh-wb-empty">
         <p className="dsh-wb-empty-title">未检测到 Draw.io 运行时</p>
-        <p className="dsh-wb-empty-desc">当前环境未挂载 <code>@civilization/dsh-drawio</code> 离线运行时，以下展示原始 XML。</p>
+        <p className="dsh-wb-empty-desc">当前环境未挂载 <code>dsh-fast-office</code> 或 <code>@civilization/dsh-drawio</code> 离线运行时，以下展示原始 XML。</p>
         <pre style={{ maxWidth: '90%', maxHeight: 300, overflow: 'auto', textAlign: 'left', padding: 12, borderRadius: 8, background: 'rgba(128,128,128,0.1)' }}>
           {xml}
         </pre>
@@ -401,7 +419,7 @@ function DrawioViewer({ xml, name }: { xml: string; name: string }) {
     )
   }
 
-  const src = `${withDshProxyPrefix('/dsh-drawio/runtime/index.html')}?embed=1&proto=json&spin=1&offline=1&local=1&ui=min&libraries=1&configure=1&noExitBtn=1&saveAndExit=0&dark=${dark ? '1' : '0'}`
+  const src = `${runtimeUrl}?embed=1&proto=json&spin=1&offline=1&local=1&sync=manual&math=0&plugins=0&splash=0&chrome=0&nav=1&noSaveBtn=1&noExitBtn=1&saveAndExit=0&dark=${dark ? '1' : '0'}`
   return <iframe ref={frameRef} className="dsh-wb-iframe" src={src} title={name} data-testid="wb-drawio-frame" />
 }
 
@@ -486,6 +504,11 @@ const FAST_OFFICE_EXTS = new Set([
   'pptx',
   'ppt',
   'odp',
+  'md',
+  'markdown',
+  'drawio',
+  'dio',
+  'pdf',
 ])
 
 interface DocumentSlotEntryLike {
@@ -536,6 +559,7 @@ class FastOfficeErrorBoundary extends Component<
 
 export interface FilePreviewHostViewProps {
   workspaceId: string
+  workspacePath?: string
   path: string
   sessionId?: string
   officeEngine?: WorkbenchOfficeEngine
@@ -544,6 +568,7 @@ export interface FilePreviewHostViewProps {
 
 export function FilePreviewHostView({
   workspaceId,
+  workspacePath,
   path,
   sessionId,
   officeEngine = 'builtin',
@@ -602,12 +627,13 @@ export function FilePreviewHostView({
   const downloadHref = fileRawUrl(workspaceId, path, true)
 
   const extLower = (meta?.ext || fileName.split('.').pop() || '').toLowerCase()
+  const effectiveSessionId = sessionId || (workspacePath ? `wb-${workspaceId}` : undefined)
   const isFastOfficeCandidate = officeEngine === 'fast-office' && !forceBuiltin && FAST_OFFICE_EXTS.has(extLower)
-  const canUseFastOffice = Boolean(isFastOfficeCandidate && fastOfficeEntry && sessionId)
+  const canUseFastOffice = Boolean(isFastOfficeCandidate && fastOfficeEntry && effectiveSessionId)
   const fastOfficeFallbackNotice = isFastOfficeCandidate && !canUseFastOffice
     ? !fastOfficeEntry
       ? '当前已选择 dsh-fast-office 引擎，但未检测到已启用的 dsh-fast-office 插件，已自动降级为内置只读预览。'
-      : '当前工作空间暂无可用会话，无法启用 dsh-fast-office 编辑，已自动降级为内置只读预览（请先在该工作空间新建一个会话）。'
+      : '当前工作空间暂无可用路径或会话，无法启用 dsh-fast-office 编辑，已自动降级为内置只读预览。'
     : null
 
   const rendererContent = useMemo(
@@ -622,8 +648,8 @@ export function FilePreviewHostView({
   )
 
   const fastOfficeResourceAddress = useMemo(
-    () => (canUseFastOffice && sessionId ? buildSessionResourceAddress(sessionId, path) : ''),
-    [canUseFastOffice, sessionId, path],
+    () => (canUseFastOffice && effectiveSessionId ? buildSessionResourceAddress(effectiveSessionId, path) : ''),
+    [canUseFastOffice, effectiveSessionId, path],
   )
 
   const FastOfficeComp = fastOfficeEntry?.component
@@ -675,6 +701,7 @@ export function FilePreviewHostView({
               <FastOfficeComp
                 resourceAddress={fastOfficeResourceAddress}
                 content={rendererContent}
+                cwd={workspacePath}
               />
             </FastOfficeErrorBoundary>
           </div>
