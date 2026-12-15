@@ -65,7 +65,7 @@ export function WorkbenchConversationSlot(props: WorkbenchConversationSlotProps)
         )}
       </div>
       <div className="dsh-wb-conv-body">
-        {renderFactorySlot('conversation.content', { variant: 'main', phase, hero }, {})}
+        {renderFactorySlot('conversation.content', { variant: 'embedded', phase, hero }, {})}
       </div>
     </div>
   )
