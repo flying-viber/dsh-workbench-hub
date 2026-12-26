@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import {
   computeFolderTodoStats,
   makeTodoKey,
+  stripFileExtension,
   type FolderTodoStats,
   type WorkbenchProfile,
   type WorkbenchTodoEntry,
@@ -62,7 +63,7 @@ function buildFolderTodoTooltip(stats: FolderTodoStats): string {
   if (stats.childrenCount > 0) {
     lines.push(`子项待办合计：${stats.childrenCount} 项`)
     for (const child of stats.childrenDetails.slice(0, 6)) {
-      const shortName = child.path.split('/').pop() || child.path
+      const shortName = stripFileExtension(child.path.split('/').pop() || child.path)
       lines.push(`  • ${shortName}: ${child.count}${child.note ? `（${child.note}）` : ''}`)
     }
     if (stats.childrenDetails.length > 6) {
@@ -192,7 +193,7 @@ function FolderSubTree({
                   <span className="dsh-wb-node-icon">
                     <FileIcon filename={entry.name} size={15} />
                   </span>
-                  <span className="dsh-wb-node-label">{entry.name}</span>
+                  <span className="dsh-wb-node-label">{stripFileExtension(entry.name)}</span>
                   {todoEntry && todoEntry.count > 0 && (
                     <TodoBadge count={todoEntry.count} tooltip={buildFileTodoTooltip(todoEntry)} />
                   )}
@@ -413,7 +414,7 @@ export function WorkbenchTree({
                     <span className="dsh-wb-node-icon">
                       <FileIcon filename={fileName} size={15} />
                     </span>
-                    <span className="dsh-wb-node-label">{fileName}</span>
+                    <span className="dsh-wb-node-label">{stripFileExtension(fileName)}</span>
                     {!fileInvalid && todoEntry && todoEntry.count > 0 && (
                       <TodoBadge count={todoEntry.count} tooltip={buildFileTodoTooltip(todoEntry)} />
                     )}

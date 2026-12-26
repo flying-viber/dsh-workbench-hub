@@ -2,7 +2,7 @@ import React, { Component, useCallback, useEffect, useMemo, useRef, useState } f
 import { Marked } from 'marked'
 import hljs from 'highlight.js'
 import * as XLSX from 'xlsx'
-import type { FileMetaResponse, WorkbenchOfficeEngine } from '../../shared/types.js'
+import { stripFileExtension, type FileMetaResponse, type WorkbenchOfficeEngine } from '../../shared/types.js'
 import { fetchFileMeta, fileOfficeFallbackUrl, fileOfficePdfUrl, fileRawUrl, withDshProxyPrefix } from '../api.js'
 import { FileIcon } from '../icons.js'
 
@@ -122,7 +122,7 @@ function OfficePdfViewer({
     return (
       <div className="dsh-wb-empty" data-testid="wb-preview-loading">
         <p className="dsh-wb-empty-title">正在渲染文档...</p>
-        <p className="dsh-wb-empty-desc">正在通过 OfficeKit 引擎转换「{name}」，请稍候。</p>
+        <p className="dsh-wb-empty-desc">正在通过 OfficeKit 引擎转换「{stripFileExtension(name)}」，请稍候。</p>
       </div>
     )
   }
@@ -624,6 +624,8 @@ export function FilePreviewHostView({
   }, [workspaceId, path, reloadKey])
 
   const fileName = path.split('/').pop() || path
+  const displayName = stripFileExtension(fileName)
+  const displayPath = stripFileExtension(path)
   const downloadHref = fileRawUrl(workspaceId, path, true)
 
   const extLower = (meta?.ext || fileName.split('.').pop() || '').toLowerCase()
@@ -659,8 +661,8 @@ export function FilePreviewHostView({
       <div className="dsh-wb-preview-toolbar">
         <div className="dsh-wb-preview-file">
           <FileIcon filename={fileName} size={16} />
-          <span className="dsh-wb-preview-name" title={fileName}>{fileName}</span>
-          <span className="dsh-wb-preview-path" title={path}>{path}</span>
+          <span className="dsh-wb-preview-name" title={fileName}>{displayName}</span>
+          <span className="dsh-wb-preview-path" title={path}>{displayPath}</span>
           {meta && <span className="dsh-wb-pill">{formatBytes(meta.size)}</span>}
           {canUseFastOffice && <span className="dsh-wb-pill">dsh-fast-office</span>}
         </div>
@@ -688,7 +690,7 @@ export function FilePreviewHostView({
       <div className="dsh-wb-preview-body" data-mode={canUseFastOffice ? 'fast-office' : 'builtin'}>
         {loading ? (
           <div className="dsh-wb-empty">
-            <p className="dsh-wb-empty-desc">正在加载「{fileName}」...</p>
+            <p className="dsh-wb-empty-desc">正在加载「{displayName}」...</p>
           </div>
         ) : error || !meta ? (
           <div className="dsh-wb-empty" data-testid="wb-file-error">

@@ -101,6 +101,15 @@ export function makeTodoKey(workspaceId: string, relPosixPath: string): string {
   return `${workspaceId}::${relPosixPath}`
 }
 
+export function stripFileExtension(filename: string): string {
+  const lastSlash = filename.lastIndexOf('/')
+  const dir = lastSlash >= 0 ? filename.slice(0, lastSlash + 1) : ''
+  const base = lastSlash >= 0 ? filename.slice(lastSlash + 1) : filename
+  const dotIdx = base.lastIndexOf('.')
+  if (dotIdx <= 0 || dotIdx === base.length - 1) return filename
+  return dir + base.slice(0, dotIdx)
+}
+
 export interface FolderTodoStats {
   totalCount: number
   ownCount: number
